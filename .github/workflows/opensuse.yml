@@ -1,0 +1,38 @@
+name: openSUSE RPM
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the RPM to
+        required: true
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  rpm-suse:
+    runs-on: ubuntu-latest
+    container: opensuse/tumbleweed
+    steps:
+      - name: Tools
+        run: zypper -n install rpm-build python3 gh git tar gzip
+      - uses: actions/checkout@v4
+      - name: Build
+        run: python3 csomag.py --rpm-suse out
+      - name: Install and start test
+        run: |
+          zypper -n install --allow-unsigned-rpm ./out/*.rpm
+          status=0
+          QT_QPA_PLATFORM=offscreen timeout 10 cyber-commander > start.log 2>&1 || status=$?
+          cat start.log
+          # 124: still running when the timeout stopped it
+          test "$status" = 124
+          ! grep -E "Traceback|\.qml:[0-9]+|is not installed|Error:" start.log
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: gh release upload "$TAG" out/*.rpm --clobber --repo "$GITHUB_REPOSITORY"

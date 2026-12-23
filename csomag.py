@@ -3,6 +3,7 @@
 
 Használat: ./csomag.py [célmappa]        (alapból ~/Dokumentumok)
            ./csomag.py --rpm célmappa    csak a Fedora .rpm
+           ./csomag.py --rpm-suse célmappa     csak az openSUSE .rpm
 """
 import gzip
 import hashlib
@@ -83,14 +84,22 @@ cp -a %{{stage}}/usr %{{buildroot}}/
 """
 
 
-def build_rpm(dest):
-    """Csak a Fedora csomag; rpmbuild kell hozzá, ezért a GitHub futtatja."""
+def suse_spec():
+    """Ugyanaz, mint a Fedoráé, openSUSE Tumbleweed csomagnevekkel."""
+    return (SPEC.replace("Release: 1\n", "Release: 1.suse\n")
+            .replace("python3-pyqt6, qt6-qtdeclarative, qt6-qtmultimedia, qt6-qtsvg",
+                     "python3-PyQt6, qt6-declarative-imports, qt6-multimedia-imports, libQt6Svg6")
+            .replace("qt6-qtwayland", "qt6-wayland"))
+
+
+def build_rpm(dest, spec=SPEC):
+    """Csak az RPM; rpmbuild kell hozzá, ezért a GitHub futtatja."""
     dest = Path(dest).resolve()
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         stage(tmp / "root")
-        (tmp / "cyber.spec").write_text(SPEC, encoding="utf-8")
+        (tmp / "cyber.spec").write_text(spec, encoding="utf-8")
         subprocess.run(["rpmbuild", "-bb", "--target", "noarch",
                         "--define", f"_topdir {tmp / 'rpm'}", "--define", f"_rpmdir {dest}",
                         "--define", f"stage {tmp / 'root'}", "--define", "__os_install_post %{nil}",
@@ -266,8 +275,8 @@ Description: Ketpaneles fajlkezelo beepitett nezokkel
 
 
 def main():
-    if sys.argv[1:2] == ["--rpm"]:
-        build_rpm(sys.argv[2])
+    if sys.argv[1:2] in (["--rpm"], ["--rpm-suse"]):
+        build_rpm(sys.argv[2], suse_spec() if sys.argv[1] == "--rpm-suse" else SPEC)
         return
     dest = Path(sys.argv[1] if len(sys.argv) > 1 else Path.home() / "Dokumentumok")
     with tempfile.TemporaryDirectory() as tmp:

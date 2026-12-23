@@ -36,6 +36,14 @@ Download the `.rpm` from the [latest release](https://github.com/Mrkovi08/cyber-
 sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
 ```
 
+### openSUSE Tumbleweed (RPM)
+
+Download the `.suse.noarch.rpm` from the [latest release](https://github.com/Mrkovi08/cyber-commander/releases/latest), then:
+
+```bash
+sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.1.0-1.suse.noarch.rpm
+```
+
 ### Install (current user, no root)
 
 ```bash
@@ -90,6 +98,14 @@ Töltsd le az `.rpm` fájlt a [legfrissebb kiadásból](https://github.com/Mrkov
 
 ```bash
 sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
+```
+
+### openSUSE Tumbleweed (RPM)
+
+Töltsd le a `.suse.noarch.rpm` fájlt a [legfrissebb kiadásból](https://github.com/Mrkovi08/cyber-commander/releases/latest), majd:
+
+```bash
+sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.1.0-1.suse.noarch.rpm
 ```
 
 ### Telepítés (saját felhasználóhoz, sudo nélkül)

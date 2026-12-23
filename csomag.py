@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Terjeszthető csomagok: .deb, Arch .pkg.tar.zst, útmutató, egy zipben (sudo nem kell).
 
-Használat: ./csomag.py [célmappa]   (alapból ~/Dokumentumok)
+Használat: ./csomag.py [célmappa]        (alapból ~/Dokumentumok)
+           ./csomag.py --rpm célmappa    csak a Fedora .rpm
 """
 import gzip
 import hashlib
@@ -51,6 +52,50 @@ package() {{
     cp -a "$startdir/root/usr" "$pkgdir/"
 }}
 """
+
+
+# Fedora csomagnevek
+SPEC = f"""Name: {NAME}
+Version: {VERSION}
+Release: 1
+Summary: Kétpaneles fájlkezelő beépített kép-, szöveg- és videónézővel
+License: MIT
+URL: https://github.com/Mrkovi08/cyber-commander
+BuildArch: noarch
+AutoReqProv: no
+Requires: python3, python3-pyqt6, qt6-qtdeclarative, qt6-qtmultimedia, qt6-qtsvg, xdg-utils
+Recommends: qt6-qtwayland, 7zip
+
+%description
+Kétpaneles fájlkezelő a túloldali panelen megjelenő kép-, szöveg- és videónézővel.
+
+%install
+mkdir -p %{{buildroot}}
+cp -a %{{stage}}/usr %{{buildroot}}/
+
+%files
+/usr/bin/{NAME}
+/usr/share/{NAME}
+/usr/share/applications/{NAME}.desktop
+/usr/share/icons/hicolor/scalable/apps/{NAME}.svg
+/usr/share/licenses/{NAME}
+/usr/share/doc/{NAME}
+"""
+
+
+def build_rpm(dest):
+    """Csak a Fedora csomag; rpmbuild kell hozzá, ezért a GitHub futtatja."""
+    dest = Path(dest).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        stage(tmp / "root")
+        (tmp / "cyber.spec").write_text(SPEC, encoding="utf-8")
+        subprocess.run(["rpmbuild", "-bb", "--target", "noarch",
+                        "--define", f"_topdir {tmp / 'rpm'}", "--define", f"_rpmdir {dest}",
+                        "--define", f"stage {tmp / 'root'}", "--define", "__os_install_post %{nil}",
+                        "--define", "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm",
+                        str(tmp / "cyber.spec")], check=True)
 
 
 def guide(deb, pkg):
@@ -221,6 +266,9 @@ Description: Ketpaneles fajlkezelo beepitett nezokkel
 
 
 def main():
+    if sys.argv[1:2] == ["--rpm"]:
+        build_rpm(sys.argv[2])
+        return
     dest = Path(sys.argv[1] if len(sys.argv) > 1 else Path.home() / "Dokumentumok")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

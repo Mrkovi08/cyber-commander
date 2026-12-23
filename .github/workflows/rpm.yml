@@ -1,0 +1,38 @@
+name: Fedora RPM
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the RPM to
+        required: true
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Tools
+        run: dnf install -y rpm-build python3 gh
+      - uses: actions/checkout@v4
+      - name: Build
+        run: python3 csomag.py --rpm out
+      - name: Install and start test
+        run: |
+          dnf install -y ./out/*.rpm
+          status=0
+          QT_QPA_PLATFORM=offscreen timeout 10 cyber-commander > start.log 2>&1 || status=$?
+          cat start.log
+          # 124: still running when the timeout stopped it
+          test "$status" = 124
+          ! grep -E "Traceback|\.qml:[0-9]+|is not installed|Error:" start.log
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: gh release upload "$TAG" out/*.rpm --clobber --repo "$GITHUB_REPOSITORY"

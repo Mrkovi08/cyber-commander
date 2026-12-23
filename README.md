@@ -28,6 +28,14 @@ Python 3, PyQt6, Qt 6.8 or newer (QtQuick Controls, QtMultimedia), `xdg-utils`, 
 
 Developed and tested on an Arch-based system. The Debian/Ubuntu instructions have not been tested on a real system yet.
 
+### Fedora / Nobara (RPM)
+
+Download the `.rpm` from the [latest release](https://github.com/Mrkovi08/cyber-commander/releases/latest) (Fedora 41 or newer), then:
+
+```bash
+sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
+```
+
 ### Install (current user, no root)
 
 ```bash
@@ -75,6 +83,14 @@ Python 3, PyQt6, legalább Qt 6.8 (QtQuick Controls, QtMultimedia), `xdg-utils`,
 - Debian 13+ / Ubuntu 26.04+: `sudo apt install python3-pyqt6 python3-pyqt6.qtqml python3-pyqt6.qtquick qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtmultimedia 7zip xdg-utils`
 
 Arch alapú rendszeren készült és ott van tesztelve. A Debian/Ubuntu leírást valódi rendszeren még nem próbáltuk ki.
+
+### Fedora / Nobara (RPM)
+
+Töltsd le az `.rpm` fájlt a [legfrissebb kiadásból](https://github.com/Mrkovi08/cyber-commander/releases/latest) (Fedora 41 vagy újabb), majd:
+
+```bash
+sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
+```
 
 ### Telepítés (saját felhasználóhoz, sudo nélkül)
 

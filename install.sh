@@ -16,7 +16,7 @@ if [ "$1" = "torles" ]; then
 fi
 
 mkdir -p "$dest/ui" "$data/applications" "$(dirname "$icon")" "$HOME/.local/bin"
-cp main.py archive.py fsmodel.py fileops.py highlight.py sysinfo.py cyber-commander.svg "$dest/"
+cp main.py archive.py fsmodel.py fileops.py highlight.py search.py renamer.py compare.py net.py bluetooth.py vm.py cyber-commander.svg "$dest/"
 cp ui/*.qml ui/qmldir "$dest/ui/"
 cp cyber-commander.svg "$icon"
 printf '#!/bin/sh\nexec /usr/bin/python3 "%s/main.py" "$@"\n' "$dest" > "$bin"

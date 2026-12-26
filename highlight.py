@@ -23,7 +23,7 @@ def fmt(color, italic=False):
 
 
 class Highlighter(QSyntaxHighlighter):
-    def __init__(self, document, path):
+    def __init__(self, document, path, light=False):
         super().__init__(document)
         ext = os.path.splitext(path)[1][1:].lower()
         comment = "#" if ext in HASH else "//" if ext in SLASH else "--" if ext in ("lua", "sql") else None
@@ -43,6 +43,9 @@ class Highlighter(QSyntaxHighlighter):
         self.formats = {"str": fmt("#9dffb0"), "com": fmt("#6b7694", True),
                         "kw": fmt("#ff7ad9"), "num": fmt("#ffcf6b")}
         self.combined = getattr(self, "combined", None)
+        if light:  # világos háttéren sötétebb színek
+            for f in [*self.formats.values(), *(f for _, f in self.rules)]:
+                f.setForeground(f.foreground().color().darker(230))
 
     def highlightBlock(self, text):
         if len(text) > 4000:

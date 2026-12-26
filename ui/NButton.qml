@@ -11,7 +11,7 @@ Rectangle {
 
     implicitWidth: row.implicitWidth + 24
     implicitHeight: 30
-    radius: 8
+    radius: Theme.classic ? 0 : 8
     opacity: enabled ? 1 : 0.4
     color: area.containsMouse || primary ? Theme.tint(accent, area.pressed ? 0.3 : 0.16) : Theme.raised
     border.color: area.containsMouse || primary || activeFocus ? accent : Theme.line

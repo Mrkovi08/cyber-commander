@@ -207,7 +207,7 @@ def stage(root):
     for folder in (share / "ui", root / "usr/bin", root / "usr/share/applications",
                    root / "usr/share/icons/hicolor/scalable/apps"):
         folder.mkdir(parents=True, exist_ok=True)
-    for f in ("main.py", "archive.py", "fsmodel.py", "fileops.py", "highlight.py", "sysinfo.py",
+    for f in ("main.py", "archive.py", "fsmodel.py", "fileops.py", "highlight.py", "search.py", "renamer.py", "compare.py", "net.py", "bluetooth.py", "vm.py",
               "cyber-commander.svg"):
         shutil.copy(HERE / f, share / f)
     for f in [*(HERE / "ui").glob("*.qml"), HERE / "ui/qmldir"]:

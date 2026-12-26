@@ -19,6 +19,9 @@ FocusScope {
     signal step(int dir)
     signal closeRequested()
     signal toggleFull()
+    signal patternRequested(bool on)
+    signal menuRequested(bool onItem)
+    signal pasteRequested()
 
     function show(path, kind) {
         mediaView.path = ""
@@ -40,7 +43,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
-        radius: root.full ? 0 : 14
+        radius: root.full || Theme.classic ? 0 : 14
         color: Theme.surface
         border.color: root.active ? Theme.tint(root.accent, 0.7) : Theme.line
         Behavior on border.color { ColorAnimation { duration: 160 } }
@@ -48,7 +51,7 @@ FocusScope {
         Rectangle {
             anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
             width: parent.width * 0.6; height: 2; radius: 1
-            opacity: root.active ? 1 : 0
+            opacity: root.active && !Theme.classic ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 200 } }
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -62,11 +65,14 @@ FocusScope {
 
     FileList {
         id: files
-        anchors { fill: parent; margins: 10 }
+        anchors { fill: parent; margins: Theme.classic ? 2 : 10 }
         visible: root.view === ""
         model: root.model
         accent: root.accent
         active: root.active
+        onPatternRequested: (on) => root.patternRequested(on)
+        onMenuRequested: (onItem) => root.menuRequested(onItem)
+        onPasteRequested: root.pasteRequested()
     }
 
     ColumnLayout {

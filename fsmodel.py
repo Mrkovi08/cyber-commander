@@ -1,7 +1,9 @@
 """Panel fájllista-modell."""
+import fnmatch
 import os
 import re
 import stat
+import threading
 import time
 
 from PyQt6.QtCore import (QAbstractListModel, QFileSystemWatcher, QModelIndex, Qt,
@@ -77,6 +79,8 @@ class PanelModel(QAbstractListModel):
     sortChanged = pyqtSignal()
     reloaded = pyqtSignal(int)  # ide álljon a kurzor
     cursorNameRequested = pyqtSignal()
+    tabsChanged = pyqtSignal()
+    sized = pyqtSignal(str, "qint64")     # egy mappa mérete elkészült (háttérszálról)
 
     def __init__(self, path, parent=None):
         super().__init__(parent)
@@ -88,6 +92,13 @@ class PanelModel(QAbstractListModel):
         self._filter = ""
         self._error = ""
         self._cursor_name = ""
+        self._sizes = {}                  # mappa útvonala -> kiszámolt méret
+        self._tabs = [""]                 # fülek mappái; az aktuális együtt mozog a panellel
+        self._cursors = [""]              # fülenként a kurzor alatti név
+        self._tab = 0
+        self._history = [([], [])]        # fülenként (vissza, előre)
+        self._replaying = False           # fülváltás / előzmény-lépés közben nem jegyzünk fel
+        self.sized.connect(self._on_sized)
         self._watcher = QFileSystemWatcher(self)
         self._timer = QTimer(self, singleShot=True, interval=250)
         self._timer.timeout.connect(self.refresh)
@@ -191,6 +202,10 @@ class PanelModel(QAbstractListModel):
 
     def _scan(self, path):
         items = self._scan_folder(path) if os.path.isdir(path) else self._scan_archive(path)
+        for i in items:
+            if i["path"] in self._sizes:
+                i["size"] = self._sizes[i["path"]]
+                i["sizeText"] = human(i["size"])
         keys = {"name": lambda i: natural(i["name"]),
                 "size": lambda i: (i["size"], natural(i["name"])),
                 "date": lambda i: i["mtime"],
@@ -214,11 +229,18 @@ class PanelModel(QAbstractListModel):
             marks = {i["name"] for i in self._items if i["marked"]}
             for i in items:
                 i["marked"] = i["name"] in marks
+        if path != self._path and self._path and not self._replaying:
+            back, forward = self._history[self._tab]
+            back.append(self._path)
+            del back[:-100]
+            forward.clear()
         self.beginResetModel()
         self._items = items
         changed = path != self._path
         self._path = path
         self._error = ""
+        if changed:
+            self._sizes = {}
         self.endResetModel()
         if changed:
             if self._watcher.directories():
@@ -226,6 +248,8 @@ class PanelModel(QAbstractListModel):
             found = archive.split(path)
             self._watcher.addPath(os.path.dirname(found[0]) if found else path)
             self.pathChanged.emit()
+            self._tabs[self._tab] = path
+            self.tabsChanged.emit()
         self.infoChanged.emit()
         self.reloaded.emit(self.indexOfName(cursor_name))
         return True
@@ -323,11 +347,168 @@ class PanelModel(QAbstractListModel):
         self.sortChanged.emit()
         self._load(self._path, self._cursor_name, keep_marks=True)
 
+    # --- kijelölés minta szerint ---
+    @pyqtSlot(str, bool)
+    def markPattern(self, pattern, on):
+        parts = [p.strip().casefold() for p in pattern.split(";") if p.strip()]
+        for i in self._items:
+            if not i["isDir"] and any(fnmatch.fnmatchcase(i["name"].casefold(), p) for p in parts):
+                i["marked"] = on
+        if self._items:
+            self._emit_marks(0, len(self._items) - 1)
+
+    @pyqtSlot()
+    def invertMarks(self):
+        for i in self._items:
+            i["marked"] = not i["marked"] and i["name"] != ".."
+        if self._items:
+            self._emit_marks(0, len(self._items) - 1)
+
+    # --- mappaméret ---
+    @pyqtSlot(int)
+    def measure(self, row):
+        if not 0 <= row < len(self._items):
+            return
+        item = self._items[row]
+        path = item["path"]
+        if not item["isDir"] or item["name"] == ".." or not os.path.isdir(path) or os.path.islink(path):
+            return
+        item["sizeText"] = "…"
+        self._emit_marks(row, row)
+
+        def work():
+            total, stack = 0, [path]
+            while stack:
+                try:
+                    with os.scandir(stack.pop()) as it:
+                        for e in it:
+                            try:
+                                if e.is_dir(follow_symlinks=False):
+                                    stack.append(e.path)
+                                else:
+                                    total += e.stat(follow_symlinks=False).st_size
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
+            try:
+                self.sized.emit(path, total)
+            except RuntimeError:
+                pass            # közben bezárták a programot
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_sized(self, path, size):
+        if os.path.dirname(path) != self._path:
+            return
+        self._sizes[path] = size
+        for row, i in enumerate(self._items):
+            if i["path"] == path:
+                i["size"], i["sizeText"] = size, human(size)
+                self._emit_marks(row, row)
+
+    # --- előzmény ---
+    def _go(self, source, target):
+        while source:
+            path = source.pop()
+            if not is_folder(path):
+                continue
+            here = self._path
+            came_from = os.path.basename(here) if os.path.dirname(here) == path else ""
+            self._filter = ""
+            self._replaying = True
+            ok = self._load(path, came_from)
+            self._replaying = False
+            if ok:
+                target.append(here)
+            return
+
+    @pyqtSlot()
+    def back(self):
+        self._go(*self._history[self._tab])
+
+    @pyqtSlot()
+    def forward(self):
+        self._go(*self._history[self._tab][::-1])
+
+    @pyqtSlot("QStringList")
+    def markPaths(self, paths):
+        for i in self._items:
+            i["marked"] = i["path"] in paths
+        if self._items:
+            self._emit_marks(0, len(self._items) - 1)
+
+    # --- fülek ---
+    @pyqtProperty("QStringList", notify=tabsChanged)
+    def tabs(self):
+        return list(self._tabs)
+
+    @pyqtProperty(int, notify=tabsChanged)
+    def tab(self):
+        return self._tab
+
+    def _remember(self):
+        self.cursorNameRequested.emit()
+        self._cursors[self._tab] = self._cursor_name
+
+    def _show_tab(self, index):
+        self._tab = index
+        self._filter = ""
+        path, cursor = self._tabs[index], self._cursors[index]
+        while not is_folder(path) and os.path.dirname(path) != path:
+            path = os.path.dirname(path)
+        self._replaying = True
+        self._load(path, cursor)
+        self._replaying = False
+        self.tabsChanged.emit()
+
+    @pyqtSlot()
+    def newTab(self):
+        self._remember()
+        self._tabs.insert(self._tab + 1, self._path)
+        self._cursors.insert(self._tab + 1, self._cursor_name)
+        self._history.insert(self._tab + 1, ([], []))
+        self._tab += 1
+        self.tabsChanged.emit()
+
+    @pyqtSlot(int)
+    def selectTab(self, index):
+        if 0 <= index < len(self._tabs) and index != self._tab:
+            self._remember()
+            self._show_tab(index)
+
+    @pyqtSlot(int)
+    def stepTab(self, direction):
+        self.selectTab((self._tab + direction) % len(self._tabs))
+
+    @pyqtSlot(int)
+    def closeTab(self, index):
+        if len(self._tabs) < 2 or not 0 <= index < len(self._tabs):
+            return
+        self._remember()
+        current = index == self._tab
+        del self._tabs[index], self._cursors[index], self._history[index]
+        if index < self._tab:
+            self._tab -= 1
+        if current:
+            self._show_tab(min(index, len(self._tabs) - 1))
+        else:
+            self.tabsChanged.emit()
+
     def state(self):
-        return {"path": self._path, "hidden": self._hidden, "sort": self._sort, "desc": self._desc}
+        return {"path": self._path, "hidden": self._hidden, "sort": self._sort, "desc": self._desc,
+                "tabs": self._tabs, "tab": self._tab}
 
     def restore(self, s):
         self._hidden = bool(s.get("hidden"))
         self._sort = s.get("sort") if s.get("sort") in ("name", "size", "date", "ext") else "name"
         self._desc = bool(s.get("desc"))
+        tabs, tab = s.get("tabs"), s.get("tab")
+        if isinstance(tabs, list) and tabs and all(isinstance(t, str) for t in tabs):
+            # a mostani mappa (pl. parancssorból) az aktív fülre kerül
+            self._tab = tab if isinstance(tab, int) and 0 <= tab < len(tabs) else 0
+            self._tabs = list(tabs)
+            self._tabs[self._tab] = self._path
+            self._cursors = [""] * len(tabs)
+            self._history = [([], []) for _ in tabs]
+            self.tabsChanged.emit()
         self._load(self._path)

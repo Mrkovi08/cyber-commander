@@ -15,6 +15,18 @@ class Cancelled(Exception):
     pass
 
 
+def free_name(folder, name, is_dir):
+    """„fájl (másolat).txt”, ha a mappába a saját magát másoljuk."""
+    stem, ext = (name, "") if is_dir else os.path.splitext(name)
+    n = 1
+    while True:
+        extra = " (másolat)" if n == 1 else f" (másolat {n})"
+        target = os.path.join(folder, stem + extra + ext)
+        if not os.path.lexists(target):
+            return target
+        n += 1
+
+
 class Job(QThread):
     progress = pyqtSignal(float, str)
     conflict = pyqtSignal(str)
@@ -27,6 +39,7 @@ class Job(QThread):
         self._answer = threading.Event()
         self._choice = ""
         self._all = ""
+        self.conflict_paths = ("", "")     # (forrás, cél) a nyitott kérdéshez
         self._errors = []
         self._total = 1
         self._done = 0
@@ -45,6 +58,8 @@ class Job(QThread):
         try:
             if self.op in ("copy", "move"):
                 self._transfer()
+            elif self.op == "sync":
+                self._sync()
             elif self.op == "trash":
                 self._trash()
             else:
@@ -100,6 +115,10 @@ class Job(QThread):
         for src in self.sources:
             name = self.new_name if self.new_name and len(self.sources) == 1 else os.path.basename(src)
             target = os.path.join(self.dest, name)
+            if os.path.realpath(os.path.dirname(src)) == dest_real and name == os.path.basename(src):
+                if self.op == "move":
+                    continue                    # már ott van
+                target = free_name(self.dest, name, os.path.isdir(src))
             if os.path.isdir(src) and not os.path.islink(src):
                 real = os.path.realpath(src)
                 if dest_real == real or dest_real.startswith(real + os.sep):
@@ -107,9 +126,18 @@ class Job(QThread):
                     continue
             self._one(src, target)
 
-    def _ask(self, target):
+    def _sync(self):
+        """Forrás–cél párok másolása kérdés nélkül (az előnézetben már jóvá lett hagyva)."""
+        self._all = "overwrite"
+        self._total = max(1, sum(self._size(src) for src, _ in self.pairs))
+        for src, target in self.pairs:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            self._one(src, target)
+
+    def _ask(self, target, source=""):
         if self._all:
             return self._all
+        self.conflict_paths = (source, target)
         self._answer.clear()
         self._choice = "skip"
         self.conflict.emit(target)
@@ -136,9 +164,15 @@ class Job(QThread):
                 if is_dir != target_dir:
                     self._errors.append(f"Mappa és fájl ütközik, kihagyva: {target}")
                     return False
-                if not is_dir and self._ask(target) != "overwrite":
-                    self._advance(st.st_size, name)
-                    return False
+                if not is_dir:
+                    choice = self._ask(target, src)
+                    if choice == "newer":
+                        choice = "overwrite" if st.st_mtime > os.lstat(target).st_mtime + 1 else "skip"
+                    if choice == "rename":
+                        target = free_name(os.path.dirname(target), os.path.basename(target), False)
+                    elif choice != "overwrite":
+                        self._advance(st.st_size, name)
+                        return False
             if self.op == "move" and not (is_dir and os.path.isdir(target)):
                 size = self._size(src)
                 try:

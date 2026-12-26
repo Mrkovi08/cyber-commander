@@ -11,6 +11,7 @@ ApplicationWindow {
     minimumHeight: 440
     visible: true
     color: Theme.bg
+    Binding { target: Theme; property: "classic"; value: backend.classic }
     title: "Cyber Commander"
 
     property var activePanel: left
@@ -18,7 +19,9 @@ ApplicationWindow {
     property bool quitting: false
     property real progress: 0
     property string progressName: ""
-    readonly property bool blocked: modal.visible || backend.busy
+    readonly property bool blocked: modal.visible || finder.visible || renamer.visible || context.visible
+                                    || comparer.visible || differ.visible || netDialog.visible || vms.visible
+    property var pending: []      // amíg egy ablak nyitva van, a háttérből jövők itt várnak
 
     readonly property alias leftPanel: left
     readonly property alias rightPanel: right
@@ -28,6 +31,7 @@ ApplicationWindow {
     // fájlműveletek forrása: ha az aktív oldalon néző van, a másik lista
     function source() { return activePanel.view === "" ? activePanel : other(activePanel) }
     function refocus() { activePanel.focusContent() }
+    function later(f) { if (modal.visible) pending.push(f); else f() }
     function error(text) { modal.ask({ title: "Hiba", body: text, buttons: [{ label: "OK" }] }) }
     function refreshBoth() { leftModel.refresh(); rightModel.refresh() }
 
@@ -110,7 +114,7 @@ ApplicationWindow {
         modal.ask({ title: what + (move ? " mozgatása ide:" : " másolása ide:"), input: dest || other(s).model.path, buttons: [
             { label: move ? "Mozgatás" : "Másolás", run: (d) => {
                 if (!d.startsWith("/") && !d.startsWith("~")) { error("Teljes útvonalat adj meg."); return }
-                backend.start(move ? "move" : "copy", paths, d, "") } },
+                enqueue(move ? "move" : "copy", paths, d) } },
             { label: "Mégse" } ] })
     }
     function remove(permanent) {
@@ -120,7 +124,7 @@ ApplicationWindow {
         if (packed) permanent = true
         const list = paths.slice(0, 8).map(p => p.split("/").pop()).join("\n") + (paths.length > 8 ? "\n… és még " + (paths.length - 8) : "")
         modal.ask({ title: packed ? "Törlöd a ZIP-ből? Nem vonható vissza!" : permanent ? "VÉGLEG törlöd? Nem vonható vissza!" : "A Kukába dobod?", body: list, focus: permanent ? 1 : 0, buttons: [
-            { label: permanent ? "Végleges törlés" : "Kukába", accent: Theme.magenta, run: () => backend.start(permanent ? "delete" : "trash", paths, "", "") },
+            { label: permanent ? "Végleges törlés" : "Kukába", accent: Theme.magenta, run: () => enqueue(permanent ? "delete" : "trash", paths, "") },
             { label: "Mégse" } ] })
     }
     function pack() {
@@ -132,7 +136,7 @@ ApplicationWindow {
         modal.ask({ title: "Becsomagolás (.zip, .7z vagy .tar.gz)", input: (folder === "/" ? "" : folder) + "/" + stem + ".zip", buttons: [
             { label: "Becsomagol", run: (t) => {
                 if (!t.startsWith("/") && !t.startsWith("~")) { error("Teljes útvonalat adj meg."); return }
-                backend.start("pack", paths, t, "") } },
+                enqueue("pack", paths, t) } },
             { label: "Mégse" } ] })
     }
     function unpack() {
@@ -142,7 +146,7 @@ ApplicationWindow {
         modal.ask({ title: "Kicsomagolás ide (archívumonként új mappába):", input: other(s).model.path, buttons: [
             { label: "Kicsomagol", run: (d) => {
                 if (!d.startsWith("/") && !d.startsWith("~")) { error("Teljes útvonalat adj meg."); return }
-                backend.start("unpack", paths, d, "") } },
+                enqueue("unpack", paths, d) } },
             { label: "Mégse" } ] })
     }
     function rename() {
@@ -164,6 +168,111 @@ ApplicationWindow {
                 if (!isDir) openIn(s, s.model.path + (s.model.path === "/" ? "" : "/") + name, true, false) } },
             { label: "Mégse" } ] })
     }
+    function enqueue(op, paths, dest) {
+        leftModel.markAll(false); rightModel.markAll(false)
+        backend.start(op, paths, dest, "")
+    }
+    function askConflict() {
+        const info = backend.conflictInfo()
+        const buttons = [
+            { label: "Kihagy", run: () => backend.resolve("skip", false) },
+            { label: "Mind kihagy", run: () => backend.resolve("skip", true) },
+            { label: "Felülír", accent: Theme.magenta, run: () => backend.resolve("overwrite", false) },
+            { label: "Mind felülír", accent: Theme.magenta, run: () => backend.resolve("overwrite", true) } ]
+        if (info.detailed) buttons.push(
+            { label: "Mindkettő marad", run: () => backend.resolve("rename", false) },
+            { label: "Mind: csak a frissebb", run: () => backend.resolve("newer", true) })
+        buttons.push({ label: "Megszakít", run: () => backend.cancel() })
+        modal.ask({ title: "Már létezik. Felülírjam?", body: info.text, focus: 0, cancel: () => backend.cancel(), buttons: buttons })
+    }
+    function compareFolders() { comparer.open(leftModel.path, rightModel.path, source().model.showHidden) }
+    function compareFiles() {
+        const s = source(), marked = s.model.selection(s.list.current)
+        let pair = marked
+        if (marked.length !== 2) {
+            const a = left.list.currentItem_(), b = right.list.currentItem_()
+            pair = a.path && b.path && !a.isDir && !b.isDir ? [a.path, b.path] : []
+        }
+        if (pair.length !== 2 || pair[0] === pair[1]) { error("Jelölj ki két fájlt egy oldalon, vagy állj mindkét oldalon egy-egy fájlra."); return }
+        differ.open(pair[0], pair[1])
+    }
+    function connectServer() { netDialog.open() }
+    function showMachines() {
+        const s = source(), it = s.list.currentItem_()
+        const iso = it.path && !it.isDir && it.name.toLowerCase().endsWith(".iso") && !backend.isVirtual(it.path) ? it.path : ""
+        vms.open(backend.isVirtual(s.model.path) ? "" : s.model.path, iso)
+    }
+    function sendPhone() {
+        const s = source(), paths = s.model.selection(s.list.current)
+        if (!paths.length) { error("Jelölj ki fájlt, amit a telefonra küldjek."); return }
+        const devices = backend.bluetoothDevices()
+        if (!devices.length) { error("Nincs párosított telefon (vagy ki van kapcsolva a Bluetooth). A blueman-manager programmal párosíthatsz."); return }
+        const send = (mac) => {
+            const e = backend.sendBluetooth(paths, mac)
+            if (e) error(e); else s.model.markAll(false)
+        }
+        if (devices.length === 1) { send(devices[0].mac); return }
+        const buttons = devices.map(d => ({ label: d.name, run: () => send(d.mac) }))
+        buttons.push({ label: "Mégse" })
+        modal.ask({ title: "Melyik eszközre küldjem?", buttons: buttons })
+    }
+    function newTab() { const s = source(); s.model.newTab(); activePanel = s; s.focusContent() }
+    function closeTab() { const s = source(); s.model.closeTab(s.model.tab); refocus() }
+    function invertMarks() { source().model.invertMarks(); refocus() }
+    function back() { source().model.back(); refocus() }
+    function forward() { source().model.forward(); refocus() }
+    function favorite(path) { backend.toggleFavorite(path || source().model.path); refocus() }
+    function clip(cut) { const s = source(); backend.clip(s.model.selection(s.list.current), cut); refocus() }
+    function paste(folder) {
+        const e = backend.paste(folder || source().model.path)
+        if (e) error(e)
+    }
+    function copyPaths() {
+        const s = source(), paths = s.model.selection(s.list.current)
+        if (paths.length) backend.copyText(paths.join("\n"))
+        refocus()
+    }
+    function properties() {
+        const s = source(), it = s.list.currentItem_()
+        const path = it.path && it.name !== ".." ? it.path : s.model.path
+        if (backend.isVirtual(path)) { error("Archívumon belül nincs tulajdonság-ablak."); return }
+        const p = backend.properties(path)
+        if (p.error) { error(p.error); return }
+        const o = { title: path.split("/").pop() || "/", body: p.text, buttons: [{ label: "OK" }] }
+        if (p.editable) {
+            o.body = p.text + "\n\nJogok számmal (átírhatod):"
+            o.input = p.mode
+            o.buttons = [{ label: "Mentés", run: (mode) => {
+                if (mode === p.mode) return
+                const e = backend.chmod(path, mode)
+                if (e) error(e); else refreshBoth() } }, { label: "Mégse" }]
+        }
+        modal.ask(o)
+    }
+    function markPattern(on) {
+        const s = source()
+        modal.ask({ title: on ? "Kijelölés minta szerint" : "Kijelölés megszüntetése minta szerint", body: "Például: *.jpg;*.png", input: "*.*", buttons: [
+            { label: on ? "Kijelöl" : "Megszüntet", run: (p) => s.model.markPattern(p === "*.*" ? "*" : p, on) },
+            { label: "Mégse" } ] })
+    }
+    function find() {
+        const s = source()
+        finder.open(s.model.path, s.model.showHidden)
+    }
+    // találat megmutatása: a mappája az aktív listában, a kurzor rajta
+    function reveal(folder, name) {
+        const s = source()
+        activePanel = s
+        if (!s.model.open(folder)) { error("Nem tudom megnyitni: " + s.model.error); return }
+        s.model.refreshTo(name)
+        s.focusContent()
+    }
+    function multiRename() {
+        const s = source(), paths = s.model.selection(s.list.current)
+        if (!paths.length) return
+        if (paths.some(p => backend.isVirtual(p))) { error("Archívumon belül nem tudok csoportosan átnevezni."); return }
+        renamer.open(paths)
+    }
     function dropped(urls, dest, move) {
         if (blocked) return
         const paths = []
@@ -178,7 +287,13 @@ ApplicationWindow {
 
     onClosing: (e) => {
         if (quitting) return
-        if (backend.busy) { e.accepted = false; return }
+        if (backend.busy) {
+            e.accepted = false
+            modal.ask({ title: "Még dolgozom a háttérben. Megszakítsam és kilépjek?", body: win.progressName, focus: 1, buttons: [
+                { label: "Megszakít és kilép", accent: Theme.magenta, run: () => { backend.cancelAll(); win.quitting = true; win.close() } },
+                { label: "Folytatja" } ] })
+            return
+        }
         const dirty = left.dirty ? left : right.dirty ? right : null
         if (dirty) {
             e.accepted = false
@@ -189,22 +304,13 @@ ApplicationWindow {
     Connections {
         target: backend
         function onJobProgress(v, name) { win.progress = v; win.progressName = name }
-        function onJobConflict(path) {
-            modal.ask({ title: "Már létezik. Felülírjam?", body: path, focus: 0, cancel: () => backend.cancel(), buttons: [
-                { label: "Kihagy", run: () => backend.resolve("skip", false) },
-                { label: "Mind kihagy", run: () => backend.resolve("skip", true) },
-                { label: "Felülír", accent: Theme.magenta, run: () => backend.resolve("overwrite", false) },
-                { label: "Mind felülír", accent: Theme.magenta, run: () => backend.resolve("overwrite", true) },
-                { label: "Megszakít", run: () => backend.cancel() } ] })
-        }
+        function onJobConflict(path) { win.later(win.askConflict) }
         function onJobDone(message) {
             win.progress = 0; win.progressName = ""
-            if (modal.visible) modal.hide()
-            leftModel.markAll(false); rightModel.markAll(false)
             win.refreshBoth()
             // ha a megnézett fájl eltűnt, zárjuk a nézőt
             for (const p of [left, right]) if (p.view !== "" && !p.dirty && backend.kindOf(p.viewPath) === "other" && p.view !== "info") win.closeView(p)
-            if (message) win.error(message); else win.refocus()
+            if (message) win.later(() => win.error(message))
         }
     }
 
@@ -225,6 +331,25 @@ ApplicationWindow {
     Key { sequence: "Delete"; enabled: !win.blocked && win.activePanel.view === ""; onActivated: win.remove(false) }
     Key { sequence: "Shift+Delete"; enabled: !win.blocked && win.activePanel.view === ""; onActivated: win.remove(true) }
     Key { sequence: "F10"; onActivated: win.close() }
+    Key { sequence: "Alt+F7"; onActivated: win.find() }
+    Key { sequence: "Shift+F2"; onActivated: win.compareFolders() }
+    Key { sequence: "Shift+F3"; onActivated: win.compareFiles() }
+    Key { sequence: "Ctrl+N"; onActivated: win.connectServer() }
+    Key { sequence: "Ctrl+B"; onActivated: win.sendPhone() }
+    Key { sequence: "Ctrl+G"; onActivated: win.showMachines() }
+    Key { sequence: "Alt+Left"; onActivated: win.back() }
+    Key { sequence: "Alt+Right"; onActivated: win.forward() }
+    Key { sequence: "Ctrl+D"; onActivated: win.favorite() }
+    Key { sequence: "Alt+Return"; onActivated: win.properties() }
+    Key { sequence: "Ctrl+M"; onActivated: win.multiRename() }
+    Key { sequence: "Ctrl+J"; onActivated: win.markPattern(true) }
+    Key { sequence: "Ctrl+Shift+J"; onActivated: win.markPattern(false) }
+    Key { sequence: "Ctrl+I"; onActivated: win.invertMarks() }
+    Key { sequence: "Ctrl+T"; onActivated: win.newTab() }
+    Key { sequence: "Ctrl+W"; onActivated: win.closeTab() }
+    Key { sequence: "Ctrl+Tab"; onActivated: win.source().model.stepTab(1) }
+    Key { sequence: "Ctrl+Shift+Tab"; onActivated: win.source().model.stepTab(-1) }
+    Key { sequence: "Ctrl+F12"; onActivated: backend.toggleClassic() }
     Key { sequence: "Ctrl+H"; onActivated: win.source().model.toggleHidden() }
     Key { sequence: "Ctrl+R"; onActivated: win.refreshBoth() }
     Key { sequence: "Ctrl+L"; onActivated: { const s = win.source(); win.activePanel = s; s.list.editPath() } }
@@ -240,11 +365,17 @@ ApplicationWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: win.fullPanel ? 0 : 10
-        spacing: 10
+        anchors.margins: win.fullPanel ? 0 : Theme.classic ? 0 : 10
+        spacing: Theme.classic ? 2 : 10
 
+        ClassicBar {
+            win: win
+            visible: Theme.classic && !win.fullPanel
+            Layout.fillWidth: true
+        }
         Header {
-            visible: !win.fullPanel
+            win: win
+            visible: !Theme.classic && !win.fullPanel
             Layout.fillWidth: true
         }
 
@@ -264,6 +395,9 @@ ApplicationWindow {
                 onCloseRequested: win.closeView(side)
                 onToggleFull: { win.activePanel = side; win.setFull(win.fullPanel ? null : side); side.focusContent() }
                 list.onActivated: (item) => win.activate(side, item)
+                onPatternRequested: (on) => win.markPattern(on)
+                onPasteRequested: win.paste()
+                onMenuRequested: (onItem) => { win.activePanel = side; context.show(onItem) }
                 list.onDropped: (urls, dest, move) => win.dropped(urls, dest, move)
                 // gyorsnézet: nyitott néző követi a kurzort
                 list.onCursorMoved: follow.restart()
@@ -287,47 +421,89 @@ ApplicationWindow {
             }
         }
 
+        // háttérműveletek
+        Rectangle {
+            visible: backend.busy && !win.fullPanel
+            Layout.fillWidth: true
+            implicitHeight: 34
+            radius: Theme.classic ? 0 : 8
+            color: Theme.surface; border.color: Theme.tint(Theme.cyan, 0.6)
+            RowLayout {
+                anchors { fill: parent; leftMargin: 12; rightMargin: 3 }
+                spacing: 10
+                Text { Layout.preferredWidth: 260; text: win.progressName || "Dolgozom…"; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: 12 }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: Theme.line; Rectangle { width: parent.width * win.progress; height: 6; radius: 3; color: Theme.cyan } }
+                Text { visible: backend.waiting > 0; text: "+" + backend.waiting + " a sorban"; color: Theme.dim; font.pixelSize: 11 }
+                NButton { implicitHeight: 28; label: "Megszakít"; accent: Theme.magenta; onClicked: backend.cancel() }
+                NButton { implicitHeight: 28; visible: backend.waiting > 0; label: "Mindet"; accent: Theme.magenta; onClicked: backend.cancelAll() }
+            }
+        }
+
         // alsó gombsor
         RowLayout {
             visible: !win.fullPanel
             Layout.fillWidth: true
-            spacing: 6
+            spacing: Theme.classic ? 1 : 6
             component Fn: NButton { Layout.fillWidth: true }
-            Fn { id: help; hint: "F1"; label: "Súgó"; onClicked: modal.ask({ title: "Billentyűk", buttons: [{ label: "OK" }], body:
-                "Tab: panelváltás · Enter: megnyitás a túloldalon · Esc: néző bezárása\nBackspace: fel · gépelés: szűrés · Space/Insert: kijelölés · Ctrl+A: mind\nF2 átnevez · F3 néz · F4 szerkeszt · Shift+F4 új fájl · F5 másol · F6 mozgat\nAlt+F5 becsomagol · Alt+F9 kicsomagol · zip/jar: Enter a túloldalon mappaként nyílik meg\nF7 új mappa · F8/Del Kukába · Shift+Del végleges törlés · F10 kilépés\nCtrl+L útvonal · Ctrl+H rejtett fájlok · Ctrl+U panelcsere · Ctrl+= azonos mappa\nCtrl+Enter: külső app · videó: Space, nyilak, F teljes képernyő, M némítás\nkép: nyilak lapoznak, +/−/0 nagyítás, R forgatás" }) }
-            Fn { hint: "F2"; label: "Átnevez"; onClicked: win.rename() }
-            Fn { hint: "F3"; label: "Néz"; onClicked: win.view(false) }
-            Fn { hint: "F4"; label: "Szerkeszt"; onClicked: win.view(true) }
-            Fn { hint: "F5"; label: "Másol"; onClicked: win.transfer(false) }
-            Fn { hint: "F6"; label: "Mozgat"; onClicked: win.transfer(true) }
-            Fn { hint: "F7"; label: "Új mappa"; onClicked: win.create(true) }
-            Fn { hint: "Alt+F5"; label: "Tömörít"; onClicked: win.pack() }
-            Fn { hint: "Alt+F9"; label: "Kibont"; onClicked: win.unpack() }
-            Fn { hint: "F8"; label: "Törlés"; accent: Theme.magenta; onClicked: win.remove(false) }
+            Fn { id: help; hint: "F1"; label: Theme.classic ? "Súgó" : "Súgó"; onClicked: modal.ask({ title: "Billentyűk", buttons: [{ label: "OK" }], body:
+                "Tab: panelváltás · Enter: megnyitás a túloldalon · Esc: néző bezárása\nBackspace: fel · gépelés: szűrés · Space/Insert: kijelölés · Ctrl+A: mind\nF2 átnevez · F3 néz · F4 szerkeszt · Shift+F4 új fájl · F5 másol · F6 mozgat\nAlt+F5 becsomagol · Alt+F9 kicsomagol · zip/jar: Enter a túloldalon mappaként nyílik meg\nF7 új mappa · F8/Del Kukába · Shift+Del végleges törlés · F10 kilépés\nAlt+F7 keresés · Ctrl+M csoportos átnevezés · Space mappánál méretet is számol\nNum + / − / * vagy Ctrl+J / Ctrl+Shift+J / Ctrl+I: kijelölés minta szerint, megfordítás\nCtrl+T új fül · Ctrl+W fül bezárása · Ctrl+Tab következő fül\nAlt+← / → vissza, előre · Ctrl+D kedvenc (★-on jobbklikk: törlés)\nCtrl+C / X / V vágólap · jobbklikk: menü · Alt+Enter tulajdonságok\nShift+F2 mappák összevetése, szinkron · Shift+F3 két fájl összevetése · Ctrl+N hálózat · Ctrl+B küldés telefonra (Bluetooth) · Ctrl+G virtuális gépek\nCtrl+L útvonal · Ctrl+H rejtett fájlok · Ctrl+U panelcsere · Ctrl+= azonos mappa\nCtrl+F12: cyber / klasszikus kinézet\\nCtrl+Enter: külső app · videó: Space, nyilak, F teljes képernyő, M némítás\nkép: nyilak lapoznak, +/−/0 nagyítás, R forgatás" }) }
+            Fn { hint: "F2"; label: Theme.classic ? "Átnevezés" : "Átnevez"; onClicked: win.rename() }
+            Fn { hint: "F3"; label: Theme.classic ? "Nézet" : "Néz"; onClicked: win.view(false) }
+            Fn { hint: "F4"; label: Theme.classic ? "Szerkesztés" : "Szerkeszt"; onClicked: win.view(true) }
+            Fn { hint: "F5"; label: Theme.classic ? "Másolás" : "Másol"; onClicked: win.transfer(false) }
+            Fn { hint: "F6"; label: Theme.classic ? "Mozgatás" : "Mozgat"; onClicked: win.transfer(true) }
+            Fn { hint: "F7"; label: Theme.classic ? "Új könyvtár" : "Új mappa"; onClicked: win.create(true) }
+            Fn { visible: !Theme.classic; hint: "Alt+F5"; label: "Tömörít"; onClicked: win.pack() }
+            Fn { visible: !Theme.classic; hint: "Alt+F9"; label: "Kibont"; onClicked: win.unpack() }
+            Fn { hint: "F8"; label: Theme.classic ? "Törlés" : "Törlés"; accent: Theme.magenta; onClicked: win.remove(false) }
         }
     }
 
-    // folyamatjelző
-    Rectangle {
+    ContextMenu { id: context; win: win; onClosed: Qt.callLater(() => { if (!win.blocked) win.refocus() }) }
+    SearchDialog {
+        id: finder
         anchors.fill: parent
-        visible: backend.busy && !modal.visible
-        color: "#90050610"
-        MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: {} }
-        Rectangle {
-            anchors.centerIn: parent
-            width: 460; height: 120; radius: 14
-            color: Theme.surface; border.color: Theme.tint(Theme.cyan, 0.6)
-            Column {
-                anchors { fill: parent; margins: 16 }
-                spacing: 10
-                Text { width: parent.width; text: win.progressName || "Dolgozom…"; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: Theme.text }
-                Rectangle { width: parent.width; height: 6; radius: 3; color: Theme.line; Rectangle { width: parent.width * win.progress; height: 6; radius: 3; color: Theme.cyan } }
-                NButton { anchors.right: parent.right; label: "Megszakít"; accent: Theme.magenta; onClicked: backend.cancel() }
-            }
+        onClosed: Qt.callLater(win.refocus)
+        onPicked: (folder, name) => Qt.callLater(win.reveal, folder, name)
+    }
+    RenameDialog {
+        id: renamer
+        anchors.fill: parent
+        onClosed: Qt.callLater(win.refocus)
+        onApplied: (message) => {
+            leftModel.markAll(false); rightModel.markAll(false)
+            win.refreshBoth()
+            if (message) Qt.callLater(win.error, message)
         }
     }
-
-    Modal { id: modal; anchors.fill: parent; onClosed: Qt.callLater(win.refocus) }
+    CompareDialog {
+        id: comparer
+        anchors.fill: parent
+        onClosed: Qt.callLater(win.refocus)
+        onSyncRequested: (pairs) => backend.sync(pairs)
+    }
+    DiffDialog { id: differ; anchors.fill: parent; onClosed: Qt.callLater(win.refocus) }
+    NetDialog {
+        id: netDialog
+        anchors.fill: parent
+        onClosed: Qt.callLater(win.refocus)
+        onOpened: (path) => Qt.callLater(() => { const p = win.source(); win.activePanel = p; p.model.open(path); p.focusContent() })
+    }
+    VmDialog {
+        id: vms
+        anchors.fill: parent
+        onClosed: Qt.callLater(win.refocus)
+        onOpenFolder: (path) => Qt.callLater(() => { const p = win.source(); win.activePanel = p; if (!p.model.open(path)) win.error("Nem tudom megnyitni: " + path); else p.focusContent() })
+    }
+    Modal {
+        id: modal
+        anchors.fill: parent
+        onClosed: Qt.callLater(() => {
+            if (modal.visible) return
+            if (win.pending.length) win.pending.shift()()
+            else if (!win.blocked) win.refocus()
+        })
+    }
 
     Component.onCompleted: left.focusContent()
 }

@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-NAME, VERSION = "cyber-commander", "1.1.0"
+NAME, VERSION = "cyber-commander", "1.2.0"
 HERE = Path(__file__).resolve().parent
 
 DESKTOP = """[Desktop Entry]
@@ -46,7 +46,13 @@ pkgdesc="Kétpaneles fájlkezelő beépített kép-, szöveg- és videónézőve
 arch=('any')
 license=('MIT')
 depends=('python' 'python-pyqt6' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'qt6-svg' 'xdg-utils' '7zip')
-optdepends=('qt6-wayland: natív Wayland ablak')
+optdepends=('qt6-wayland: natív Wayland ablak'
+            'gvfs: SFTP/FTP szerverek'
+            'bluez-obex: küldés telefonra Bluetoothon'
+            'qemu-desktop: virtuális gépek'
+            'qemu-img: virtuális gépek lemeze'
+            'virtiofsd: közös mappa a virtuális géppel'
+            'edk2-ovmf: UEFI a virtuális gépekben')
 options=('!strip' '!debug')
 
 package() {{

@@ -32,8 +32,6 @@ Files open in the opposite panel, inside the app. A light, classic "commander" l
 | ![Classic look](docs/classic.png) Classic look | ![Folder compare](docs/compare.png) Folder compare and sync |
 | ![Multi-rename](docs/rename.png) Multi-rename | ![Virtual machines](docs/vm.png) Virtual machines |
 
-> The new features are on the `main` branch. The packages in the latest release are still **1.1.0** and do not have them yet; to get them, install from source.
-
 ### Requirements
 
 Python 3, PyQt6, Qt 6.8 or newer (QtQuick Controls, QtMultimedia), `xdg-utils`, and `7z` for 7z/rar.
@@ -54,7 +52,7 @@ Developed and tested on an Arch-based system. The Debian/Ubuntu instructions hav
 Download the `.rpm` from the [latest release](https://github.com/Mrkovi08/cyber-commander/releases/latest) (Fedora 41 or newer), then:
 
 ```bash
-sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
+sudo dnf install ./cyber-commander-1.2.0-1.noarch.rpm
 ```
 
 ### openSUSE Tumbleweed (RPM)
@@ -62,7 +60,7 @@ sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
 Download the `.suse.noarch.rpm` from the [latest release](https://github.com/Mrkovi08/cyber-commander/releases/latest), then:
 
 ```bash
-sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.1.0-1.suse.noarch.rpm
+sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.2.0-1.suse.noarch.rpm
 ```
 
 ### Install (current user, no root)
@@ -121,8 +119,6 @@ A fájlok a túloldali panelen, az appon belül nyílnak meg. Egy gombnyomásra 
 
 A képernyőképeket lásd [fent](#screenshots).
 
-> Az új funkciók a `main` ágon vannak. A legfrissebb kiadás csomagjai még **1.1.0**-sak, ezek még nincsenek bennük; a forrásból telepítve megkapod őket.
-
 ### Követelmények
 
 Python 3, PyQt6, legalább Qt 6.8 (QtQuick Controls, QtMultimedia), `xdg-utils`, a 7z/rar fájlokhoz `7z`.
@@ -143,7 +139,7 @@ Arch alapú rendszeren készült és ott van tesztelve. A Debian/Ubuntu leírás
 Töltsd le az `.rpm` fájlt a [legfrissebb kiadásból](https://github.com/Mrkovi08/cyber-commander/releases/latest) (Fedora 41 vagy újabb), majd:
 
 ```bash
-sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
+sudo dnf install ./cyber-commander-1.2.0-1.noarch.rpm
 ```
 
 ### openSUSE Tumbleweed (RPM)
@@ -151,7 +147,7 @@ sudo dnf install ./cyber-commander-1.1.0-1.noarch.rpm
 Töltsd le a `.suse.noarch.rpm` fájlt a [legfrissebb kiadásból](https://github.com/Mrkovi08/cyber-commander/releases/latest), majd:
 
 ```bash
-sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.1.0-1.suse.noarch.rpm
+sudo zypper install --allow-unsigned-rpm ./cyber-commander-1.2.0-1.suse.noarch.rpm
 ```
 
 ### Telepítés (saját felhasználóhoz, sudo nélkül)
